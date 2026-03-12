@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>9jacart Admin - Vendor Signups</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/custom.css" rel="stylesheet">
+</head>
+<body>
+  <div class="dashboard-wrapper">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <button class="sidebar-toggle" id="sidebarToggle"><i class="bi bi-list fs-5"></i></button>
+
+    <div class="main-content">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h3 fw-bold mb-0">Vendors SignUp</h1>
+        <div class="d-flex align-items-center gap-3">
+          <span class="text-muted small" id="vendorCount"></span>
+          <button class="btn btn-outline-primary btn-sm" id="exportBtn">
+            <i class="bi bi-download me-1"></i> Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header bg-transparent">
+          <h6 class="fw-bold mb-0">Vendor Applications</h6>
+          <small class="text-muted">New vendor registrations awaiting approval</small>
+        </div>
+        <div class="card-body">
+          <!-- Search + Filter -->
+          <div class="d-flex flex-column flex-md-row gap-3 mb-4">
+            <div class="flex-grow-1 position-relative">
+              <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+              <input type="text" class="form-control ps-5" id="searchInput" placeholder="Search by name, email, phone, business, or vendor ID...">
+            </div>
+            <div class="position-relative">
+              <button class="btn btn-outline-primary btn-sm" id="filterToggle">
+                <i class="bi bi-funnel me-1"></i> Filters <span class="badge bg-primary bg-opacity-10 text-primary ms-1" id="filterBadge" style="display:none;">0</span>
+              </button>
+              <div class="filter-panel" id="filterPanel" style="display:none;">
+                <div class="mb-2 fw-medium small">Filter by status</div>
+                <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="fActive"><label class="form-check-label small" for="fActive">Active</label></div>
+                <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="fApproved"><label class="form-check-label small" for="fApproved">Approved</label></div>
+                <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="fPending"><label class="form-check-label small" for="fPending">Pending Approval</label></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="fSuspended"><label class="form-check-label small" for="fSuspended">Suspended</label></div>
+                <div class="d-flex justify-content-between">
+                  <button class="btn btn-sm btn-link text-muted" onclick="clearFilters()">Clear</button>
+                  <button class="btn btn-sm btn-primary" onclick="document.getElementById('filterPanel').style.display='none'">Done</button>
+                </div>
+              </div>
+            </div>
+            <span class="text-muted small align-self-center" id="resultCount"></span>
+          </div>
+
+          <!-- Signup List -->
+          <div id="signupList">
+            <div class="text-center text-muted py-4">Loading...</div>
+          </div>
+
+          <!-- Pagination -->
+          <div id="paginationArea" class="mt-4 pt-3 border-top"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/app.js"></script>
+  <script>
+    initDashboardPage("vendor-signups.html");
+
+    let allSignups = [];
+    let filteredSignups = [];
+    let currentPage = 1;
+    const perPage = 5;
+
+    // Check if URL has filter=pending
+    const urlFilter = getUrlParam("filter");
+    if (urlFilter === "pending") {
+      document.getElementById("fPending").checked = true;
+    }
+
+    document.getElementById("filterToggle").addEventListener("click", () => {
+      const p = document.getElementById("filterPanel");
+      p.style.display = p.style.display === "none" ? "block" : "none";
+    });
+
+    document.getElementById("searchInput").addEventListener("input", applySearchAndFilters);
+    ["fActive", "fApproved", "fPending", "fSuspended"].forEach(id => {
+      document.getElementById(id).addEventListener("change", applySearchAndFilters);
+    });
+
+    function clearFilters() {
+      ["fActive", "fApproved", "fPending", "fSuspended"].forEach(id => {
+        document.getElementById(id).checked = false;
+      });
+      applySearchAndFilters();
+    }
+
+    function applySearchAndFilters() {
+      const query = document.getElementById("searchInput").value.trim().toLowerCase();
+      const filters = {
+        active: document.getElementById("fActive").checked,
+        approved: document.getElementById("fApproved").checked,
+        pending: document.getElementById("fPending").checked,
+        suspended: document.getElementById("fSuspended").checked,
+      };
+      const hasFilters = Object.values(filters).some(Boolean);
+      const badge = document.getElementById("filterBadge");
+      const count = Object.values(filters).filter(Boolean).length;
+      badge.textContent = count;
+      badge.style.display = count > 0 ? "inline" : "none";
+
+      filteredSignups = allSignups.filter(s => {
+        if (query) {
+          const match = [s.fullName, s.emailAddress, s.phoneNumber, s.businessName, s.storeName, s.vendorId]
+            .some(v => v && v.toLowerCase().includes(query));
+          if (!match) return false;
+        }
+        if (hasFilters) {
+          return (filters.active && s.isActive === "1") ||
+                 (filters.approved && s.isApproved === "1") ||
+                 (filters.pending && s.isApproved !== "1") ||
+                 (filters.suspended && s.isSuspended === "1");
+        }
+        return true;
+      });
+
+      currentPage = 1;
+      renderSignups();
+    }
+
+    function goToPage(p) {
+      currentPage = p;
+      renderSignups();
+    }
+
+    function renderSignups() {
+      const total = filteredSignups.length;
+      const totalPages = Math.ceil(total / perPage) || 1;
+      const start = (currentPage - 1) * perPage;
+      const page = filteredSignups.slice(start, start + perPage);
+
+      document.getElementById("resultCount").textContent = `${total} Vendor${total !== 1 ? "s" : ""}`;
+
+      if (total === 0) {
+        document.getElementById("signupList").innerHTML = '<div class="empty-state"><i class="bi bi-person-x d-block"></i>No vendors found</div>';
+        document.getElementById("paginationArea").innerHTML = "";
+        return;
+      }
+
+      document.getElementById("signupList").innerHTML = page.map(s => `
+        <div class="signup-item mb-3">
+          <div class="flex-grow-1">
+            <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+              <i class="bi bi-person text-muted"></i>
+              <span class="fw-medium">${escapeHtml(s.fullName)}</span>
+              <span class="badge ${s.isActive === "1" ? "badge-active" : "badge-inactive"}">${s.isActive === "1" ? "Active" : "Inactive"}</span>
+              <span class="badge ${s.isApproved === "1" ? "badge-approved" : "badge-pending"}">${s.isApproved === "1" ? "Approved" : "Pending"}</span>
+              ${s.isSuspended === "1" ? '<span class="badge badge-suspended">Suspended</span>' : ""}
+            </div>
+            <div class="row g-2 small text-muted">
+              <div class="col-md-3"><i class="bi bi-envelope me-1"></i>${escapeHtml(s.emailAddress)}</div>
+              ${s.phoneNumber ? `<div class="col-md-3"><i class="bi bi-phone me-1"></i>${escapeHtml(s.phoneNumber)}</div>` : ""}
+              ${s.businessName ? `<div class="col-md-3"><i class="bi bi-building me-1"></i>${escapeHtml(s.businessName)}</div>` : ""}
+              ${s.storeName ? `<div class="col-md-3"><i class="bi bi-shop me-1"></i>${escapeHtml(s.storeName)}</div>` : ""}
+            </div>
+          </div>
+          <div class="text-end d-none d-md-block me-3">
+            <small class="text-muted d-block">Registered on</small>
+            <small class="fw-medium">${formatDate(s.createdAt)}</small>
+          </div>
+          <a href="vendor-signup-detail.html?id=${s.vendorId}" class="btn btn-outline-primary btn-sm">
+            <i class="bi bi-eye me-1"></i> View
+          </a>
+        </div>
+      `).join("");
+
+      document.getElementById("paginationArea").innerHTML =
+        total > perPage
+          ? `<div class="d-flex justify-content-between align-items-center">
+              <small class="text-muted">Page ${currentPage} of ${totalPages} (${total} total)</small>
+              ${renderPagination(currentPage, totalPages, "goToPage")}
+            </div>`
+          : `<div class="text-center small text-muted">Showing all ${total} vendor${total !== 1 ? "s" : ""}</div>`;
+    }
+
+    // Export CSV
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      if (allSignups.length === 0) return;
+      const headers = ["Vendor ID","Full Name","Email","Phone","Business Name","Store Name","Active","Approved","Suspended","Created At"];
+      const rows = allSignups.map(s => [s.vendorId, s.fullName, s.emailAddress, s.phoneNumber, s.businessName, s.storeName,
+        s.isActive === "1" ? "Yes" : "No", s.isApproved === "1" ? "Yes" : "No", s.isSuspended === "1" ? "Yes" : "No",
+        new Date(s.createdAt).toLocaleString()]);
+      const csv = [headers.join(","), ...rows.map(r => r.map(c => `"${String(c||"").replace(/"/g,'""')}"`).join(","))].join("\n");
+      downloadCSV(csv, `vendor-signups-${new Date().toISOString().split("T")[0]}.csv`);
+      showToast("CSV exported successfully");
+    });
+
+    // Load data
+    (async function () {
+      try {
+        const res = await API.getVendorSignups();
+        allSignups = res.data || [];
+        filteredSignups = [...allSignups];
+        document.getElementById("vendorCount").textContent = `${allSignups.length} vendor applications`;
+        applySearchAndFilters();
+      } catch (err) {
+        document.getElementById("signupList").innerHTML = `<div class="text-center text-danger py-4">${escapeHtml(err.message)}<br><button class="btn btn-outline-primary btn-sm mt-2" onclick="location.reload()">Try Again</button></div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

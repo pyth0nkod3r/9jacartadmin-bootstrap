@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>9jacart Admin - Vendor Detail</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/custom.css" rel="stylesheet">
+</head>
+<body>
+  <div class="dashboard-wrapper">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <button class="sidebar-toggle" id="sidebarToggle"><i class="bi bi-list fs-5"></i></button>
+
+    <div class="main-content">
+      <a href="vendor-signups.html" class="text-muted small mb-3 d-inline-block"><i class="bi bi-arrow-left me-1"></i> Back to Vendor Signups</a>
+      <h1 class="h3 fw-bold mb-4" id="vendorName">Vendor Detail</h1>
+
+      <div class="row g-4" id="vendorDetail">
+        <div class="text-center text-muted py-5">Loading...</div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="d-flex gap-2 mt-4" id="actionButtons" style="display:none !important;"></div>
+
+      <!-- Suspend Modal -->
+      <div class="modal fade" id="suspendModal" tabindex="-1">
+        <div class="modal-dialog">
+          <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Suspend Vendor</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+              <label class="form-label">Reason for suspension</label>
+              <textarea class="form-control" id="suspendReason" rows="3" placeholder="Enter reason..."></textarea>
+            </div>
+            <div class="modal-footer">
+              <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button class="btn btn-danger" id="confirmSuspend">Suspend</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/app.js"></script>
+  <script>
+    initDashboardPage("vendor-signups.html");
+
+    const vendorId = getUrlParam("id");
+    let vendorData = null;
+
+    async function loadVendor() {
+      if (!vendorId) { document.getElementById("vendorDetail").innerHTML = '<div class="text-danger text-center py-5">No vendor ID provided.</div>'; return; }
+
+      try {
+        const res = await API.getVendorSignup(vendorId);
+        vendorData = res.data;
+        const v = vendorData;
+
+        document.getElementById("vendorName").textContent = v.fullName || "Vendor Detail";
+
+        document.getElementById("vendorDetail").innerHTML = `
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-header bg-transparent"><h6 class="fw-bold mb-0">Personal Information</h6></div>
+              <div class="card-body">
+                <dl class="detail-grid">
+                  <dt>Full Name</dt><dd>${escapeHtml(v.fullName)}</dd>
+                  <dt>Email</dt><dd>${escapeHtml(v.emailAddress)}</dd>
+                  <dt>Phone</dt><dd>${escapeHtml(v.phoneNumber || "N/A")}</dd>
+                  <dt>Vendor ID</dt><dd><code>${escapeHtml(v.vendorId)}</code></dd>
+                  <dt>Registered</dt><dd>${formatDateTime(v.createdAt)}</dd>
+                </dl>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="card">
+              <div class="card-header bg-transparent"><h6 class="fw-bold mb-0">Business Information</h6></div>
+              <div class="card-body">
+                <dl class="detail-grid">
+                  <dt>Business Name</dt><dd>${escapeHtml(v.businessName || "N/A")}</dd>
+                  <dt>Store Name</dt><dd>${escapeHtml(v.storeName || "N/A")}</dd>
+                  <dt>Status</dt><dd>
+                    <span class="badge ${v.isActive === "1" ? "badge-active" : "badge-inactive"}">${v.isActive === "1" ? "Active" : "Inactive"}</span>
+                    <span class="badge ${v.isApproved === "1" ? "badge-approved" : "badge-pending"} ms-1">${v.isApproved === "1" ? "Approved" : "Pending"}</span>
+                    ${v.isSuspended === "1" ? '<span class="badge badge-suspended ms-1">Suspended</span>' : ""}
+                  </dd>
+                  ${v.businessDescription ? `<dt>Description</dt><dd>${escapeHtml(v.businessDescription)}</dd>` : ""}
+                  ${v.address ? `<dt>Address</dt><dd>${escapeHtml(v.address)}</dd>` : ""}
+                </dl>
+              </div>
+            </div>
+          </div>
+        `;
+
+        // Action buttons
+        const actions = document.getElementById("actionButtons");
+        actions.style.display = "flex !important";
+        actions.removeAttribute("style");
+        let btns = "";
+
+        if (v.isApproved !== "1") {
+          btns += `<button class="btn btn-primary" onclick="approveVendor()"><i class="bi bi-check-circle me-1"></i> Approve</button>`;
+        }
+        btns += `<button class="btn btn-outline-primary" onclick="toggleStatus()"><i class="bi bi-toggle-on me-1"></i> Toggle Status</button>`;
+
+        if (v.isSuspended === "1") {
+          btns += `<button class="btn btn-warning" onclick="reinstateVendor()"><i class="bi bi-arrow-counterclockwise me-1"></i> Reinstate</button>`;
+        } else {
+          btns += `<button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#suspendModal"><i class="bi bi-slash-circle me-1"></i> Suspend</button>`;
+        }
+
+        actions.innerHTML = btns;
+      } catch (err) {
+        document.getElementById("vendorDetail").innerHTML = `<div class="text-center text-danger py-5">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function approveVendor() {
+      try {
+        await API.approveVendor(vendorId);
+        showToast("Vendor approved successfully");
+        loadVendor();
+      } catch (err) { showToast(err.message, "error"); }
+    }
+
+    async function toggleStatus() {
+      try {
+        await API.toggleVendorStatus(vendorId);
+        showToast("Vendor status toggled");
+        loadVendor();
+      } catch (err) { showToast(err.message, "error"); }
+    }
+
+    async function reinstateVendor() {
+      try {
+        await API.reinstateVendor(vendorId, { reason: "Reinstated by admin" });
+        showToast("Vendor reinstated");
+        loadVendor();
+      } catch (err) { showToast(err.message, "error"); }
+    }
+
+    document.getElementById("confirmSuspend").addEventListener("click", async () => {
+      const reason = document.getElementById("suspendReason").value.trim();
+      if (!reason) { showToast("Please enter a reason", "warning"); return; }
+      try {
+        await API.suspendVendor(vendorId, { reason });
+        bootstrap.Modal.getInstance(document.getElementById("suspendModal")).hide();
+        showToast("Vendor suspended");
+        loadVendor();
+      } catch (err) { showToast(err.message, "error"); }
+    });
+
+    loadVendor();
+  </script>
+</body>
+</html>

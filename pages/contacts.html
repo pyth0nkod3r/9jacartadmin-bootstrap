@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>9jacart Admin - Contacts</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/custom.css" rel="stylesheet">
+</head>
+<body>
+  <div class="dashboard-wrapper">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <button class="sidebar-toggle" id="sidebarToggle"><i class="bi bi-list fs-5"></i></button>
+
+    <div class="main-content">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h3 fw-bold mb-0">Contacts</h1>
+        <button class="btn btn-outline-primary btn-sm" id="exportBtn"><i class="bi bi-download me-1"></i> Export CSV</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header bg-transparent">
+          <h6 class="fw-bold mb-0">Contact Submissions</h6>
+          <small class="text-muted">Messages from the contact form</small>
+        </div>
+        <div class="card-body">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Subject</th>
+                  <th>Date</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody id="contactsBody">
+                <tr><td colspan="5" class="text-center text-muted py-4">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="paginationArea" class="mt-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contact Detail Modal -->
+  <div class="modal fade" id="contactModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">Contact Detail</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body" id="contactModalBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/app.js"></script>
+  <script>
+    initDashboardPage("contacts.html");
+
+    let currentPage = 1;
+
+    function goToPage(p) { currentPage = p; loadContacts(); }
+
+    async function loadContacts() {
+      try {
+        const res = await API.getContacts(currentPage, 20);
+        const contacts = res.data || [];
+        const pagination = res.pagination || {};
+
+        if (contacts.length === 0) {
+          document.getElementById("contactsBody").innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">No contacts found</td></tr>';
+          return;
+        }
+
+        document.getElementById("contactsBody").innerHTML = contacts.map(c => `
+          <tr>
+            <td class="fw-medium">${escapeHtml(c.fullName)}</td>
+            <td class="small">${escapeHtml(c.email || c.emailAddress || "")}</td>
+            <td class="small text-muted">${escapeHtml(c.subject || "")}</td>
+            <td class="small">${formatDate(c.createdAt)}</td>
+            <td class="text-end">
+              <button class="btn btn-outline-primary btn-sm" onclick="viewContact('${c.id}')"><i class="bi bi-eye"></i></button>
+            </td>
+          </tr>
+        `).join("");
+
+        document.getElementById("paginationArea").innerHTML = renderPagination(currentPage, pagination.totalPages || 1, "goToPage");
+      } catch (err) {
+        document.getElementById("contactsBody").innerHTML = `<tr><td colspan="5" class="text-center text-danger py-4">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function viewContact(id) {
+      try {
+        const res = await API.getContact(id);
+        const c = res.data;
+        document.getElementById("contactModalBody").innerHTML = `
+          <dl class="detail-grid">
+            <dt>Name</dt><dd>${escapeHtml(c.fullName)}</dd>
+            <dt>Email</dt><dd>${escapeHtml(c.email || c.emailAddress || "N/A")}</dd>
+            <dt>Phone</dt><dd>${escapeHtml(c.phoneNumber || c.phone || "N/A")}</dd>
+            <dt>Subject</dt><dd>${escapeHtml(c.subject || "N/A")}</dd>
+            <dt>Message</dt><dd>${escapeHtml(c.message || "N/A")}</dd>
+            <dt>Date</dt><dd>${formatDateTime(c.createdAt)}</dd>
+          </dl>
+        `;
+        new bootstrap.Modal(document.getElementById("contactModal")).show();
+      } catch (err) { showToast(err.message, "error"); }
+    }
+
+    document.getElementById("exportBtn").addEventListener("click", async () => {
+      try {
+        const res = await API.getContacts(1, 10000);
+        const contacts = res.data || [];
+        const headers = ["Name","Email","Subject","Message","Date"];
+        const rows = contacts.map(c => [c.fullName, c.email || c.emailAddress, c.subject, c.message, new Date(c.createdAt).toLocaleString()]);
+        const csv = [headers.join(","), ...rows.map(r => r.map(c => `"${String(c||"").replace(/"/g,'""')}"`).join(","))].join("\n");
+        downloadCSV(csv, `contacts-${new Date().toISOString().split("T")[0]}.csv`);
+        showToast("CSV exported");
+      } catch (err) { showToast(err.message, "error"); }
+    });
+
+    loadContacts();
+  </script>
+</body>
+</html>

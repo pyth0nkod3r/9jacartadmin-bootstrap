@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>9jacart Admin - Waitlist</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/custom.css" rel="stylesheet">
+</head>
+<body>
+  <div class="dashboard-wrapper">
+    <div class="sidebar" id="sidebar"></div>
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+    <button class="sidebar-toggle" id="sidebarToggle"><i class="bi bi-list fs-5"></i></button>
+
+    <div class="main-content">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1 class="h3 fw-bold mb-0">Waitlist</h1>
+        <button class="btn btn-outline-primary btn-sm" id="exportBtn"><i class="bi bi-download me-1"></i> Export CSV</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header bg-transparent">
+          <h6 class="fw-bold mb-0">Vendor Waitlist</h6>
+          <small class="text-muted">Vendors waiting for platform access</small>
+        </div>
+        <div class="card-body">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th>Business Name</th>
+                  <th>Full Name</th>
+                  <th>Email</th>
+                  <th>Phone</th>
+                  <th>Date</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody id="waitlistBody">
+                <tr><td colspan="6" class="text-center text-muted py-4">Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="paginationArea" class="mt-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title">Waitlist Entry</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body" id="detailModalBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/app.js"></script>
+  <script>
+    initDashboardPage("waitlist.html");
+
+    let currentPage = 1;
+
+    function goToPage(p) { currentPage = p; loadWaitlist(); }
+
+    async function loadWaitlist() {
+      try {
+        const res = await API.getWaitlist(currentPage, 20);
+        const entries = res.data || [];
+        const pagination = res.pagination || {};
+
+        if (entries.length === 0) {
+          document.getElementById("waitlistBody").innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">No waitlist entries</td></tr>';
+          return;
+        }
+
+        document.getElementById("waitlistBody").innerHTML = entries.map(w => `
+          <tr>
+            <td class="fw-medium">${escapeHtml(w.business_name || w.businessName || "N/A")}</td>
+            <td>${escapeHtml(w.full_name || w.fullName || "N/A")}</td>
+            <td class="small">${escapeHtml(w.email || w.emailAddress || "")}</td>
+            <td class="small">${escapeHtml(w.phone_number || w.phoneNumber || "N/A")}</td>
+            <td class="small">${formatDate(w.created_at || w.createdAt)}</td>
+            <td class="text-end">
+              <button class="btn btn-outline-primary btn-sm" onclick="viewEntry('${w.id}')"><i class="bi bi-eye"></i></button>
+            </td>
+          </tr>
+        `).join("");
+
+        document.getElementById("paginationArea").innerHTML = renderPagination(currentPage, pagination.totalPages || 1, "goToPage");
+      } catch (err) {
+        document.getElementById("waitlistBody").innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function viewEntry(id) {
+      try {
+        const res = await API.getWaitlistEntry(id);
+        const w = res.data;
+        document.getElementById("detailModalBody").innerHTML = `
+          <dl class="detail-grid">
+            <dt>Business Name</dt><dd>${escapeHtml(w.business_name || w.businessName || "N/A")}</dd>
+            <dt>Full Name</dt><dd>${escapeHtml(w.full_name || w.fullName || "N/A")}</dd>
+            <dt>Email</dt><dd>${escapeHtml(w.email || w.emailAddress || "N/A")}</dd>
+            <dt>Phone</dt><dd>${escapeHtml(w.phone_number || w.phoneNumber || "N/A")}</dd>
+            <dt>Business Type</dt><dd>${escapeHtml(w.business_type || w.businessType || "N/A")}</dd>
+            <dt>Location</dt><dd>${escapeHtml(w.location || w.city || w.address || "N/A")}</dd>
+            <dt>Date</dt><dd>${formatDateTime(w.created_at || w.createdAt)}</dd>
+          </dl>
+        `;
+        new bootstrap.Modal(document.getElementById("detailModal")).show();
+      } catch (err) { showToast(err.message, "error"); }
+    }
+
+    document.getElementById("exportBtn").addEventListener("click", async () => {
+      try {
+        const res = await API.getWaitlist(1, 10000);
+        const entries = res.data || [];
+        const headers = ["Business Name","Full Name","Email","Phone","Date"];
+        const rows = entries.map(w => [
+          w.business_name || w.businessName, w.full_name || w.fullName,
+          w.email || w.emailAddress, w.phone_number || w.phoneNumber,
+          new Date(w.created_at || w.createdAt || "").toLocaleString()
+        ]);
+        const csv = [headers.join(","), ...rows.map(r => r.map(c => `"${String(c||"").replace(/"/g,'""')}"`).join(","))].join("\n");
+        downloadCSV(csv, `waitlist-${new Date().toISOString().split("T")[0]}.csv`);
+        showToast("CSV exported");
+      } catch (err) { showToast(err.message, "error"); }
+    });
+
+    loadWaitlist();
+  </script>
+</body>
+</html>
